@@ -18,9 +18,6 @@
           <prop oor:name="Title" oor:type="xs:string">
             <value xml:lang="en-US">Toggle Hoplite Keyboard</value>
           </prop>
-          <prop oor:name="UIName" oor:type="xs:string">
-            <value xml:lang="en-US">HopliteKeyboard</value>
-          </prop>
           <prop oor:name="Target" oor:type="xs:string">
             <value>_self</value>
           </prop>
@@ -37,17 +34,11 @@
         </prop>
         <node oor:name="UserDefinedImages">
           <prop oor:name="ImageSmallURL" oor:type="xs:string">
-            <value>%origin%/images/hk.png</value>
+            <value>%origin%/images/hk_16.png</value>
           </prop>
           <prop oor:name="ImageBigURL" oor:type="xs:string">
-            <value>%origin%/images/hk.png</value>
+            <value>%origin%/images/hk_26.png</value>
           </prop>
-          <!--<prop oor:name="ImageSmallURLDark" oor:type="xs:string">
-            <value>%origin%/images/hop500dark.svg</value>
-          </prop>
-          <prop oor:name="ImageBigURLDark" oor:type="xs:string">
-            <value>%origin%/images/hop500dark.svg</value>
-          </prop>-->
         </node>
       </node>
     </node>

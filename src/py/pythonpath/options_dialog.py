@@ -9,6 +9,16 @@ from com.sun.star.beans import PropertyValue
 from com.sun.star.lang import XServiceInfo
 
 
+SETTINGS_NODE = "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode"
+
+# config property names: the diacritic key names are also the ids of the text fields in the dialog
+KEY_NAMES = ("roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey")
+# UnicodeMode2 replaced UnicodeMode to reset existing users once to Precomposed
+CFG_NAMES = ("UnicodeMode2",) + KEY_NAMES
+# config.xcs holds the defaults; these are only used if a key has been saved as an empty string
+DEFAULT_DIACRITIC_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9")
+
+
 def create(ctx, *args, imple_name, service_name, on_options_changed, reload_diacritics_keys):
     """Creates the options dialog handler.
 
@@ -27,27 +37,22 @@ def create(ctx, *args, imple_name, service_name, on_options_changed, reload_diac
 class DialogHandler(unohelper.Base, XServiceInfo, XContainerWindowEventHandler):
     METHODNAME = "external_event"
 
-    # config property names: the diacritic key names are also the ids of the text fields in the dialog
-    KEY_NAMES = ("roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey")
-    CFG_NAMES = ("UnicodeMode2",) + KEY_NAMES  # UnicodeMode2 replaced UnicodeMode to reset existing users once to Precomposed
-
     def __init__(self, ctx, on_options_changed, reload_diacritics_keys, *args):
         self.ctx = ctx
         self.on_options_changed = on_options_changed
         self.reload_diacritics_keys = reload_diacritics_keys
         self.smgr = ctx.getServiceManager()
-        self.readConfig, self.writeConfig = createConfigAccessor(ctx, self.smgr, "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode")
-        self.defaults = self.readConfig(*["Defaults/" + name for name in self.CFG_NAMES])
+        self.readConfig, self.writeConfig = createConfigAccessor(ctx, self.smgr, SETTINGS_NODE)
 
     def load_into_dialog(self, dialog):
         """Show the saved settings (or defaults) in the dialog."""
-        values = [value or default for value, default in zip(self.readConfig(*self.CFG_NAMES), self.defaults)]
+        values = self.readConfig(*CFG_NAMES)
         umode = values[0]
         dialog.getControl("PrecomposedOption").getModel().State = int(umode not in ("PrecomposedPUA", "CombiningOnly"))
         dialog.getControl("PrecomposedPUAOption").getModel().State = int(umode == "PrecomposedPUA")
         dialog.getControl("CombiningOption").getModel().State = int(umode == "CombiningOnly")
-        for name, value in zip(self.KEY_NAMES, values[1:]):
-            dialog.getControl(name).getModel().Text = value
+        for name, value, default in zip(KEY_NAMES, values[1:], DEFAULT_DIACRITIC_KEYS):
+            dialog.getControl(name).getModel().Text = value or default
 
     def save_from_dialog(self, dialog):
         """Save the dialog's settings and apply them."""
@@ -61,8 +66,8 @@ class DialogHandler(unohelper.Base, XServiceInfo, XContainerWindowEventHandler):
             umode = "Precomposed"
             self.on_options_changed(hoplite_accent.UnicodeMode.PRECOMPOSED)  # 0
 
-        keys = [str(dialog.getControl(name).getModel().Text) for name in self.KEY_NAMES]
-        self.writeConfig(self.CFG_NAMES, tuple([umode] + keys))
+        keys = [str(dialog.getControl(name).getModel().Text) for name in KEY_NAMES]
+        self.writeConfig(CFG_NAMES, tuple([umode] + keys))
         self.reload_diacritics_keys()
 
     # XContainerWindowEventHandler

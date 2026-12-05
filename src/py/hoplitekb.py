@@ -379,7 +379,8 @@ class ToolbarHandler(unohelper.Base, XServiceInfo, XInitialization,
 
     # XDispatchProvider
     def queryDispatch(self, url, name, flag):
-        if url.Protocol == Protocol:
+        # only claim the commands we implement, so LibreOffice disables any others
+        if url.Protocol == Protocol and url.Path == TogglePath:
             return self
         return None
 
@@ -429,8 +430,7 @@ g_ImplementationHelper.addImplementation(
 
 
 # Settings
-SETTINGS_NODE = "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode"
-DEFAULT_DIACRITIC_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+SETTINGS_NODE = options_dialog.SETTINGS_NODE
 _settings_loaded = False
 
 
@@ -451,7 +451,7 @@ def ensure_settings_loaded(ctx=None):
         load_diacritic_keys(ctx)
     except Exception:
         log_exception()
-        set_diacritic_keys(list(DEFAULT_DIACRITIC_KEYS))
+        set_diacritic_keys(list(options_dialog.DEFAULT_DIACRITIC_KEYS))
 
 
 def initialize_options_once(ctx=None):
@@ -461,8 +461,7 @@ def initialize_options_once(ctx=None):
     smgr = ctx.getServiceManager()
     readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, SETTINGS_NODE)
     # UnicodeMode2 replaced UnicodeMode so that existing users were reset once to Precomposed
-    default_umode = readConfig("Defaults/UnicodeMode2")
-    umode = readConfig("UnicodeMode2") or default_umode
+    umode = readConfig("UnicodeMode2")
     if umode == "PrecomposedPUA":
         set_unicode_mode(hoplite_accent.UnicodeMode.PRECOMPOSED_WITH_PUA)  # 1
     elif umode == "CombiningOnly":
@@ -477,10 +476,8 @@ def load_diacritic_keys(ctx=None):
     ctx = ctx or uno.getComponentContext()
     smgr = ctx.getServiceManager()
     readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, SETTINGS_NODE)
-    cfgnames = ("roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey")
-    defaults = readConfig(*["Defaults/" + name for name in cfgnames])
-    values = readConfig(*cfgnames)
-    set_diacritic_keys([value or default for value, default in zip(values, defaults)])
+    values = readConfig(*options_dialog.KEY_NAMES)
+    set_diacritic_keys([value or default for value, default in zip(values, options_dialog.DEFAULT_DIACRITIC_KEYS)])
 
 
 IMPLE_NAME = "com.philolog.hoplitekb.OptionsDialog"

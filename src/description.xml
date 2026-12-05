@@ -21,9 +21,13 @@
 	</extension-description>
 	<identifier value="com.philolog.hoplitekb" />
 	<icon>
-		<default xlink:href="images/hk.png" />
+		<default xlink:href="images/hk_42.png" />
 	</icon>
 	<dependencies>
 		<l:LibreOffice-minimal-version d:name="LibreOffice 6.2" value="6.2" />
 	</dependencies>
+	<!-- update.xml lives in the repository root: update its version number with each release -->
+	<update-information>
+		<src xlink:href="https://raw.githubusercontent.com/jeremymarch/HopliteKB-LibreOffice/main/update.xml" />
+	</update-information>
 </description>
