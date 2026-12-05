@@ -8,9 +8,9 @@
   <node oor:name="PrimaryKeys">
     <node oor:name="Modules">
       <node oor:name="com.sun.star.text.TextDocument">
-        <!-- Shift+Cmd+H (macOS) / Shift+Ctrl+H (Windows, Linux): toggle the Hoplite keyboard.
+        <!-- Shift+Cmd+X (macOS) / Shift+Ctrl+X (Windows, Linux): toggle the Hoplite keyboard.
              Modifiers must be in the order SHIFT, MOD1, MOD2, MOD3. -->
-        <node oor:name="H_SHIFT_MOD1" oor:op="replace">
+        <node oor:name="X_SHIFT_MOD1" oor:op="replace">
           <prop oor:name="Command">
             <value xml:lang="en-US">com.philolog.hoplitekb:open</value>
           </prop>
