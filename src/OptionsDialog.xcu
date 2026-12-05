@@ -27,15 +27,4 @@
 			</node>
 		</node>
 	</node>
-	<node oor:name="Modules">
-		<node
-			oor:name="com.sun.star.text.TextDocument"
-			oor:op="fuse">
-			<node oor:name="Nodes">
-				<node
-					oor:name="com.philolog.hoplitekb.Node1"
-					oor:op="fuse" />
-			</node>
-		</node>
-	</node>
 </oor:component-data>

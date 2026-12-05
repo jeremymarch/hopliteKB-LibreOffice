@@ -10,12 +10,12 @@
       <node oor:name="com.sun.star.text.TextDocument">
         <!-- <node oor:name="H_MOD1" oor:op="replace">
           <prop oor:name="Command">
-            <value xml:lang="en-US">service:com.philolog.hoplitekb?open</value>
+            <value xml:lang="en-US">com.philolog.hoplitekb:open</value>
           </prop>
         </node>
         <node oor:name="J_MOD1_SHIFT">
           <prop oor:name="Command">
-            <value xml:lang="en-US">service:com.philolog.hoplitekb?open</value>
+            <value xml:lang="en-US">com.philolog.hoplitekb:open</value>
           </prop>
         </node> -->
       </node>

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-# import traceback
+import sys
+import traceback
+
 import hoplite_accent
 import unohelper
 from com.sun.star.awt import XContainerWindowEventHandler
@@ -25,14 +27,43 @@ def create(ctx, *args, imple_name, service_name, on_options_changed, reload_diac
 class DialogHandler(unohelper.Base, XServiceInfo, XContainerWindowEventHandler):
     METHODNAME = "external_event"
 
+    # config property names: the diacritic key names are also the ids of the text fields in the dialog
+    KEY_NAMES = ("roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey")
+    CFG_NAMES = ("UnicodeMode",) + KEY_NAMES
+
     def __init__(self, ctx, on_options_changed, reload_diacritics_keys, *args):
         self.ctx = ctx
         self.on_options_changed = on_options_changed
         self.reload_diacritics_keys = reload_diacritics_keys
         self.smgr = ctx.getServiceManager()
         self.readConfig, self.writeConfig = createConfigAccessor(ctx, self.smgr, "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode")
-        self.cfgnames = "Width", "Height", "UnicodeMode", "roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey"
-        self.defaults = self.readConfig("Defaults/Width", "Defaults/Height", "Defaults/UnicodeMode", "Defaults/roughKey", "Defaults/smoothKey", "Defaults/acuteKey", "Defaults/graveKey", "Defaults/circumflexKey", "Defaults/macronKey", "Defaults/breveKey", "Defaults/iotaKey", "Defaults/diaeresisKey")
+        self.defaults = self.readConfig(*["Defaults/" + name for name in self.CFG_NAMES])
+
+    def load_into_dialog(self, dialog):
+        """Show the saved settings (or defaults) in the dialog."""
+        values = [value or default for value, default in zip(self.readConfig(*self.CFG_NAMES), self.defaults)]
+        umode = values[0]
+        dialog.getControl("PrecomposedOption").getModel().State = int(umode not in ("PrecomposedPUA", "CombiningOnly"))
+        dialog.getControl("PrecomposedPUAOption").getModel().State = int(umode == "PrecomposedPUA")
+        dialog.getControl("CombiningOption").getModel().State = int(umode == "CombiningOnly")
+        for name, value in zip(self.KEY_NAMES, values[1:]):
+            dialog.getControl(name).getModel().Text = value
+
+    def save_from_dialog(self, dialog):
+        """Save the dialog's settings and apply them."""
+        if dialog.getControl("PrecomposedPUAOption").getModel().State == 1:  # == 1 instead of True to satisfy flake8
+            umode = "PrecomposedPUA"
+            self.on_options_changed(hoplite_accent.UnicodeMode.PRECOMPOSED_WITH_PUA)  # 1
+        elif dialog.getControl("CombiningOption").getModel().State == 1:
+            umode = "CombiningOnly"
+            self.on_options_changed(hoplite_accent.UnicodeMode.COMBINING_ONLY)  # 2
+        else:
+            umode = "Precomposed"
+            self.on_options_changed(hoplite_accent.UnicodeMode.PRECOMPOSED)  # 0
+
+        keys = [str(dialog.getControl(name).getModel().Text) for name in self.KEY_NAMES]
+        self.writeConfig(self.CFG_NAMES, tuple([umode] + keys))
+        self.reload_diacritics_keys()
 
     # XContainerWindowEventHandler
     def callHandlerMethod(self, dialog, eventname, methodname):
@@ -40,109 +71,12 @@ class DialogHandler(unohelper.Base, XServiceInfo, XContainerWindowEventHandler):
 
         if methodname == self.METHODNAME:
             try:
-                if eventname == "initialize":
-                    maxwidth, maxheight, umode, roughKey, smoothKey, acuteKey, graveKey, circumflexKey, macronKey, breveKey, iotaKey, diaeresisKey = self.readConfig(*self.cfgnames)
-                    umode = umode or self.defaults[2]
-                    maxwidth = maxwidth or self.defaults[0]
-                    maxheight = maxheight or self.defaults[1]
-                    roughKey = roughKey or self.defaults[3]
-                    smoothKey = smoothKey or self.defaults[4]
-                    acuteKey = acuteKey or self.defaults[5]
-                    graveKey = graveKey or self.defaults[6]
-                    circumflexKey = circumflexKey or self.defaults[7]
-                    macronKey = macronKey or self.defaults[8]
-                    breveKey = breveKey or self.defaults[9]
-                    iotaKey = iotaKey or self.defaults[10]
-                    diaeresisKey = diaeresisKey or self.defaults[11]
-
-                    if umode == "PrecomposedPUA":
-                        dialog.getControl("PrecomposedOption").getModel().State = False
-                        dialog.getControl("PrecomposedPUAOption").getModel().State = True
-                        dialog.getControl("CombiningOption").getModel().State = False
-                    elif umode == "CombiningOnly":
-                        dialog.getControl("PrecomposedOption").getModel().State = False
-                        dialog.getControl("PrecomposedPUAOption").getModel().State = False
-                        dialog.getControl("CombiningOption").getModel().State = True
-                    else:
-                        dialog.getControl("PrecomposedOption").getModel().State = True
-                        dialog.getControl("PrecomposedPUAOption").getModel().State = False
-                        dialog.getControl("CombiningOption").getModel().State = False
-
-                    dialog.getControl("roughKey").getModel().Text = roughKey
-                    dialog.getControl("smoothKey").getModel().Text = smoothKey
-                    dialog.getControl("acuteKey").getModel().Text = acuteKey
-                    dialog.getControl("graveKey").getModel().Text = graveKey
-                    dialog.getControl("circumflexKey").getModel().Text = circumflexKey
-                    dialog.getControl("macronKey").getModel().Text = macronKey
-                    dialog.getControl("breveKey").getModel().Text = breveKey
-                    dialog.getControl("iotaKey").getModel().Text = iotaKey
-                    dialog.getControl("diaeresisKey").getModel().Text = diaeresisKey
-                    # dialog.getControl("debug").getModel().Text = roughKey + " ciao ciao " + smoothKey + " ciao ciao " + acuteKey + " ciao ciao " + graveKey + " ciao ciao " + circumflexKey + " ciao ciao " + macronKey + " ciao ciao " + breveKey + " ciao ciao " + iotaKey + " ciao ciao " + diaeresisKey
-
+                if eventname in ("initialize", "back"):
+                    self.load_into_dialog(dialog)
                 elif eventname == "ok":
-                    if dialog.getControl("PrecomposedPUAOption").getModel().State == 1:  # == 1 instead of True to satisfy flake8
-                        umode = "PrecomposedPUA"
-                        self.on_options_changed(hoplite_accent.UnicodeMode.PRECOMPOSED_WITH_PUA)  # 1
-                    elif dialog.getControl("CombiningOption").getModel().State == 1:  # == 1 instead of True to satisfy flake8
-                        umode = "CombiningOnly"
-                        self.on_options_changed(hoplite_accent.UnicodeMode.COMBINING_ONLY)  # 2
-                    else:
-                        umode = "Precomposed"
-                        self.on_options_changed(hoplite_accent.UnicodeMode.PRECOMPOSED)  # 0
-
-                    roughKey_new = dialog.getControl("roughKey").getModel().Text
-                    smoothKey_new = dialog.getControl("smoothKey").getModel().Text
-                    acuteKey_new = dialog.getControl("acuteKey").getModel().Text
-                    graveKey_new = dialog.getControl("graveKey").getModel().Text
-                    circumflexKey_new = dialog.getControl("circumflexKey").getModel().Text
-                    macronKey_new = dialog.getControl("macronKey").getModel().Text
-                    breveKey_new = dialog.getControl("breveKey").getModel().Text
-                    iotaKey_new = dialog.getControl("iotaKey").getModel().Text
-                    diaeresisKey_new = dialog.getControl("diaeresisKey").getModel().Text
-
-                    self.writeConfig(self.cfgnames, (str("300"), str("300"), str(umode), str(roughKey_new), str(smoothKey_new), str(acuteKey_new), str(graveKey_new), str(circumflexKey_new), str(macronKey_new), str(breveKey_new), str(iotaKey_new), str(diaeresisKey_new)))
-                    self.reload_diacritics_keys()
-                elif eventname == "back":
-                    maxwidth, maxheight, umode, roughKey, smoothKey, acuteKey, graveKey, circumflexKey, macronKey, breveKey, iotaKey, diaeresisKey = self.readConfig(*self.cfgnames)
-                    umode = umode or self.defaults[2]
-                    maxwidth = maxwidth or self.defaults[0]
-                    maxheight = maxheight or self.defaults[1]
-                    roughKey = roughKey or self.defaults[3]
-                    smoothKey = smoothKey or self.defaults[4]
-                    acuteKey = acuteKey or self.defaults[5]
-                    graveKey = graveKey or self.defaults[6]
-                    circumflexKey = circumflexKey or self.defaults[7]
-                    macronKey = macronKey or self.defaults[8]
-                    breveKey = breveKey or self.defaults[9]
-                    iotaKey = iotaKey or self.defaults[10]
-                    diaeresisKey = diaeresisKey or self.defaults[11]
-                    if umode == "PrecomposedPUA":
-                        dialog.getControl("PrecomposedOption").getModel().State = False
-                        dialog.getControl("PrecomposedPUAOption").getModel().State = True
-                        dialog.getControl("CombiningOption").getModel().State = False
-                    elif umode == "CombiningOnly":
-                        dialog.getControl("PrecomposedOption").getModel().State = False
-                        dialog.getControl("PrecomposedPUAOption").getModel().State = False
-                        dialog.getControl("CombiningOption").getModel().State = True
-                    else:
-                        dialog.getControl("PrecomposedOption").getModel().State = True
-                        dialog.getControl("PrecomposedPUAOption").getModel().State = False
-                        dialog.getControl("CombiningOption").getModel().State = False
-
-                    dialog.getControl("roughKey").getModel().Text = roughKey
-                    dialog.getControl("smoothKey").getModel().Text = smoothKey
-                    dialog.getControl("acuteKey").getModel().Text = acuteKey
-                    dialog.getControl("graveKey").getModel().Text = graveKey
-                    dialog.getControl("circumflexKey").getModel().Text = circumflexKey
-                    dialog.getControl("macronKey").getModel().Text = macronKey
-                    dialog.getControl("breveKey").getModel().Text = breveKey
-                    dialog.getControl("iotaKey").getModel().Text = iotaKey
-                    dialog.getControl("diaeresisKey").getModel().Text = diaeresisKey
-
-            except Exception as e:
-                if False:
-                    print(e)
-                # traceback.print_exc()
+                    self.save_from_dialog(dialog)
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
                 return False
         return True
 
@@ -178,9 +112,6 @@ def createConfigAccessor(ctx, smgr, rootpath):
             else:
                 root.setHierarchicalPropertyValue(names, values)
             root.commitChanges()
-        except Exception as e:
-            if False:
-                print(e)
-            pass
-            # traceback.print_exc()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
     return readConfig, writeConfig

@@ -9,14 +9,8 @@
 	<templates>
 		<group oor:name="HKBSettings">
 			<info>
-				<desc>width and height.</desc>
+				<desc>Hoplite Keyboard settings: unicode mode and diacritic keys.</desc>
 			</info>
-			<prop
-				oor:name="Width"
-				oor:type="xs:string" />
-			<prop
-				oor:name="Height"
-				oor:type="xs:string" />
 			<prop
 				oor:name="UnicodeMode"
 				oor:type="xs:string" />
@@ -49,16 +43,6 @@
 				oor:name="diaeresisKey"
 				oor:type="xs:string" />
 			<group oor:name="Defaults">
-				<prop
-					oor:name="Width"
-					oor:type="xs:string">
-					<value>300</value>
-				</prop>
-				<prop
-					oor:name="Height"
-					oor:type="xs:string">
-					<value>300</value>
-				</prop>
 				<prop
 					oor:name="UnicodeMode"
 					oor:type="xs:string">
