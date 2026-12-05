@@ -22,14 +22,18 @@ def test_diacritics():
     assert letter == "ἄ"
 
     letter = accent_letter("ἄ", Diacritic.MACRON, UnicodeMode.PRECOMPOSED, True)
-    assert letter == "α\u0304\u0313\u0301"
+    assert letter == "\u1FB1\u0313\u0301"  # NFC: precomposed alpha with macron + combining
 
-    letter = accent_letter("α\u0304\u0313\u0301", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True)
-    assert letter == "α\u0304\u0313\u0301\u0345"
+    letter = accent_letter("\u1FB1\u0313\u0301", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True)
+    assert letter == "\u1FB1\u0313\u0301\u0345"
 
     # turn off iota subscript with toggle_off == True
-    letter = accent_letter("α\u0304\u0313\u0301\u0345", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True)
-    assert letter == "α\u0304\u0313\u0301"
+    letter = accent_letter("\u1FB1\u0313\u0301\u0345", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True)
+    assert letter == "\u1FB1\u0313\u0301"
+
+    # still recognize decomposed input from earlier versions, but output NFC
+    letter = accent_letter("α\u0304\u0313\u0301", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True)
+    assert letter == "\u1FB1\u0313\u0301\u0345"
 
     letter = accent_letter("ρ", Diacritic.ROUGH_BREATHING, UnicodeMode.PRECOMPOSED, True)
     assert letter == "ῥ"
@@ -60,7 +64,7 @@ def test_diacritics():
     assert letter is None
 
     letter = accent_letter("ι", Diacritic.BREVE, UnicodeMode.PRECOMPOSED, True)
-    assert letter == "ῐ"
+    assert letter == "\u1FD0"  # NFC: precomposed iota with vrachy
 
     letter = accent_letter("ι", Diacritic.ROUGH_BREATHING, UnicodeMode.PRECOMPOSED, True)
     assert letter == "ἱ"
@@ -77,6 +81,40 @@ def test_diacritics():
     # capital omega with tonos is the last indexed character in the precomposed_codepoints list
     letter = accent_letter("Ω", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True)
     assert letter == "\u038F"
+
+
+def test_nfc_precomposed():
+    import unicodedata
+    from itertools import combinations
+
+    # every reachable output in PRECOMPOSED mode must be NFC normalized
+    for letter in "αεηιουωΑΕΗΙΟΥΩρΡ":
+        for r in range(len(Diacritic) + 1):
+            for combo in combinations(list(Diacritic), r):
+                cur = letter
+                for d in combo:
+                    cur = accent_letter(cur, d, UnicodeMode.PRECOMPOSED, False)
+                    if cur is None:
+                        break
+                if cur is not None:
+                    assert unicodedata.normalize("NFC", cur) == cur, [hex(ord(c)) for c in cur]
+
+    # diaeresis + acute uses tonos form (NFC), not oxia
+    assert accent_letter("ϊ", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "\u0390"
+    assert accent_letter("ϋ", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "\u03B0"
+
+    # legacy oxia forms are still recognized
+    assert accent_letter("\u1FD3", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "ϊ"
+    assert accent_letter("\u1FE3", Diacritic.GRAVE, UnicodeMode.PRECOMPOSED, True) == "\u1FE2"
+
+    # breve: precomposed base letter, recognized as input and toggles off
+    assert accent_letter("α", Diacritic.BREVE, UnicodeMode.PRECOMPOSED, True) == "\u1FB0"
+    assert accent_letter("\u1FB0", Diacritic.SMOOTH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "\u1FB0\u0313"
+    assert accent_letter("\u1FB0\u0313", Diacritic.BREVE, UnicodeMode.PRECOMPOSED, True) == "\u1F00"
+    assert accent_letter("\u1FB0", Diacritic.MACRON, UnicodeMode.PRECOMPOSED, True) == "\u1FB1"
+
+    # combining only mode is unaffected
+    assert accent_letter("α", Diacritic.BREVE, UnicodeMode.COMBINING_ONLY, True) == "α\u0306"
 
 
 def test_pua_diacritics():
