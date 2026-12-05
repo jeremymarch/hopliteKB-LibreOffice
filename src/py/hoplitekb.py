@@ -171,8 +171,9 @@ class KeyHandler(unohelper.Base, XKeyHandler):
 
         letter = oEvent.KeyChar.value
         if letter in diacritics_keys:
-            toggle_diacritic(controller, letter)
-            return True
+            # if the diacritic can't be applied to the character before the cursor,
+            # return False so LibreOffice types the key (e.g. a digit) normally
+            return toggle_diacritic(controller, letter)
 
         a = transliterate(letter)
         if a is not None:
@@ -283,10 +284,13 @@ def remove_frame_state(frame_state):
 
 
 def toggle_diacritic(controller, args):
-    """Handle diacritic key press."""
+    """Handle diacritic key press.
+
+    Returns True if the character before the cursor was changed, else False.
+    """
     try:
         if args is None or len(args) < 1:
-            return
+            return False
 
         if args == diacritics_keys[0]:  # "1": #"rough":
             diacritic_to_add = hoplite_accent.Diacritic.ROUGH_BREATHING
@@ -307,7 +311,7 @@ def toggle_diacritic(controller, args):
         elif args == diacritics_keys[8]:  # "9": #"diaeresis":
             diacritic_to_add = hoplite_accent.Diacritic.DIAERESIS
         else:
-            return
+            return False
 
         xIndexAccess = controller.getSelection()
         xTextRange = xIndexAccess.getByIndex(0)  # just the first selection
@@ -339,9 +343,12 @@ def toggle_diacritic(controller, args):
             new_letter = hoplite_accent.accent_letter(letter_to_accent, diacritic_to_add, unicode_mode, True)
             if new_letter is not None:
                 xWordCursor.setString(new_letter)
+                return True
+        return False
 
     except Exception:
         log_exception()
+        return False
 
 
 class ToolbarHandler(unohelper.Base, XServiceInfo, XInitialization,
