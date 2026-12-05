@@ -453,8 +453,9 @@ def initialize_options_once(ctx=None):
     ctx = ctx or uno.getComponentContext()
     smgr = ctx.getServiceManager()
     readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, SETTINGS_NODE)
-    default_umode = readConfig("Defaults/UnicodeMode")
-    umode = readConfig("UnicodeMode") or default_umode
+    # UnicodeMode2 replaced UnicodeMode so that existing users were reset once to Precomposed
+    default_umode = readConfig("Defaults/UnicodeMode2")
+    umode = readConfig("UnicodeMode2") or default_umode
     if umode == "PrecomposedPUA":
         set_unicode_mode(hoplite_accent.UnicodeMode.PRECOMPOSED_WITH_PUA)  # 1
     elif umode == "CombiningOnly":

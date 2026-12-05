@@ -9,10 +9,11 @@
 	<templates>
 		<group oor:name="HKBSettings">
 			<info>
-				<desc>Hoplite Keyboard settings: unicode mode and diacritic keys.</desc>
+				<desc>Hoplite Keyboard settings: unicode mode and diacritic keys.
+				UnicodeMode2 replaced UnicodeMode so that existing users were reset once to the default Precomposed mode.</desc>
 			</info>
 			<prop
-				oor:name="UnicodeMode"
+				oor:name="UnicodeMode2"
 				oor:type="xs:string" />
 			
 			<prop
@@ -44,7 +45,7 @@
 				oor:type="xs:string" />
 			<group oor:name="Defaults">
 				<prop
-					oor:name="UnicodeMode"
+					oor:name="UnicodeMode2"
 					oor:type="xs:string">
 					<value>Precomposed</value>
 				</prop>

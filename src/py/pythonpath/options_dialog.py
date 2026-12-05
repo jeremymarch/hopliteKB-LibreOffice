@@ -29,7 +29,7 @@ class DialogHandler(unohelper.Base, XServiceInfo, XContainerWindowEventHandler):
 
     # config property names: the diacritic key names are also the ids of the text fields in the dialog
     KEY_NAMES = ("roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey")
-    CFG_NAMES = ("UnicodeMode",) + KEY_NAMES
+    CFG_NAMES = ("UnicodeMode2",) + KEY_NAMES  # UnicodeMode2 replaced UnicodeMode to reset existing users once to Precomposed
 
     def __init__(self, ctx, on_options_changed, reload_diacritics_keys, *args):
         self.ctx = ctx
