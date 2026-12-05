@@ -15,19 +15,28 @@
 
 # put these two modules in subdirectory called pythonpath
 # pythonpath is added to sys.path by LibreOffice uno
+import sys
+import traceback
+
 import hoplite_accent
 import options_dialog
 import uno
 import unohelper
 from com.sun.star.awt import XKeyHandler
-from com.sun.star.frame import (FeatureStateEvent,
-                                XControlNotificationListener, XDispatch,
-                                XDispatchProvider)
-from com.sun.star.lang import XServiceInfo
+from com.sun.star.frame import (FeatureStateEvent, XDispatch,
+                                XDispatchProvider, XFrameActionListener)
+from com.sun.star.frame.FrameAction import COMPONENT_DETACHING
+from com.sun.star.lang import XInitialization, XServiceInfo
 
 ImplementationName = "com.philolog.hoplitekb.ProtocolHandler"
 ServiceName = "com.sun.star.frame.ProtocolHandler"
 Protocol = "com.philolog.hoplitekb:"
+TogglePath = "open"
+
+
+def log_exception():
+    """Print the current exception to stderr (visible when LibreOffice is started from a terminal)."""
+    traceback.print_exc(file=sys.stderr)
 
 
 def get_text_range(controller):
@@ -36,42 +45,26 @@ def get_text_range(controller):
     If no text is currently selected, this will be the cursor position.
     """
 
-    xSelectionSupplier = controller
-
-    xIndexAccess = xSelectionSupplier.getSelection()
+    xIndexAccess = controller.getSelection()
     count = xIndexAccess.getCount()
 
     # don't handle multiple selections
     if (count != 1):
         return None
 
-    textrange = xIndexAccess.getByIndex(0)
-
-    # if (len(textrange.getString()) == 0):
-    #     return textrange
-    # else:
-    #     return None
-    return textrange  # allow ranges with length greater than zero: will replace whole range with character
+    return xIndexAccess.getByIndex(0)  # allow ranges with length greater than zero: will replace whole range with character
 
 
 # insert a string at the selected text range
-def insert_string(ctx, string):
+def insert_string(controller, string):
     """Insert the updated letter into the LibreOffice document."""
 
-    smgr = ctx.getServiceManager()
-    desktop = smgr.createInstanceWithContext(
-            "com.sun.star.frame.Desktop", ctx)
-    doc = desktop.getCurrentComponent()
-    controller = doc.getCurrentController()
-    textrange = get_text_range(controller)
-    if (textrange is None):
-        return
-
     try:
-        if string is not None:
+        textrange = get_text_range(controller)
+        if textrange is not None and string is not None:
             textrange.setString(string)
     except Exception:
-        pass
+        log_exception()
 
 
 # set default
@@ -152,11 +145,10 @@ def transliterate(s):
 
 
 class KeyHandler(unohelper.Base, XKeyHandler):
-    """Handle LibreOffice key presses."""
+    """Handle LibreOffice key presses for one frame."""
 
-    def __init__(self, parent, ctx):
-        self.parent = parent
-        self.ctx = ctx
+    def __init__(self, frame_state):
+        self.frame_state = frame_state
 
     def keyPressed(self, oEvent):
         """Transliterates letters or toggles diacritics.
@@ -173,14 +165,18 @@ class KeyHandler(unohelper.Base, XKeyHandler):
         if oEvent.Modifiers != 0 and oEvent.Modifiers != 1:
             return False
 
+        controller = self.frame_state.controller
+        if controller is None:
+            return False
+
         letter = oEvent.KeyChar.value
         if letter in diacritics_keys:
-            self.parent.toggle_diacritic(letter)
+            toggle_diacritic(controller, letter)
             return True
 
         a = transliterate(letter)
         if a is not None:
-            insert_string(self.ctx, a)
+            insert_string(controller, a)
             return True
         return False
 
@@ -191,148 +187,229 @@ class KeyHandler(unohelper.Base, XKeyHandler):
         pass
 
 
-class ToolbarHandler(unohelper.Base, XServiceInfo,
-                     XDispatchProvider, XDispatch, XControlNotificationListener):
+class FrameState(unohelper.Base, XFrameActionListener):
+    """Keyboard on/off state for one frame (document window).
 
-    def __init__(self, ctx):
+    LibreOffice creates a protocol handler per frame and may create more than one per frame,
+    so the state is kept here, shared by every handler for the same frame, rather than on the handler.
+    """
+
+    def __init__(self, frame):
+        self.frame = frame
+        self.enabled = False
+        self.controller = None  # controller the key handler is attached to, while enabled
+        self.key_handler = KeyHandler(self)
+        self.listeners = []  # list of (XStatusListener, URL)
+        frame.addFrameActionListener(self)
+
+    def set_enabled(self, enabled):
+        if enabled == self.enabled:
+            return
+        if enabled:
+            controller = self.frame.getController()
+            if controller is None:
+                return
+            controller.addKeyHandler(self.key_handler)
+            self.controller = controller
+        else:
+            self._detach_key_handler()
+        self.enabled = enabled
+        self.notify_all()
+
+    def _detach_key_handler(self):
+        if self.controller is not None:
+            try:
+                self.controller.removeKeyHandler(self.key_handler)
+            except Exception:
+                pass  # controller may already be disposed
+            self.controller = None
+
+    def add_listener(self, listener, url):
+        self.listeners.append((listener, url))
+        self.notify(listener, url)  # send the current state immediately
+
+    def remove_listener(self, listener, url):
+        self.listeners = [(lsn, u) for (lsn, u) in self.listeners if not (lsn == listener and u.Complete == url.Complete)]
+
+    def notify(self, listener, url):
+        if url.Path != TogglePath:
+            return
+        ev = FeatureStateEvent()
+        ev.Source = self.frame
+        ev.FeatureURL = url
+        ev.IsEnabled = True
+        ev.Requery = False
+        ev.State = self.enabled
+        try:
+            listener.statusChanged(ev)
+        except Exception:
+            # listener is probably gone (e.g. toolbar destroyed): stop notifying it
+            self.listeners = [(lsn, u) for (lsn, u) in self.listeners if lsn != listener]
+
+    def notify_all(self):
+        for listener, url in list(self.listeners):
+            self.notify(listener, url)
+
+    # XFrameActionListener
+    def frameAction(self, ev):
+        # the document is being detached from the frame (closing or reloading): turn the keyboard off
+        if ev.Action == COMPONENT_DETACHING:
+            self.set_enabled(False)
+
+    # XEventListener
+    def disposing(self, source):
+        self._detach_key_handler()
+        self.enabled = False
+        self.listeners = []
+        remove_frame_state(self)
+
+
+_frame_states = []
+
+
+def get_frame_state(frame):
+    """Return the shared FrameState for the frame, creating it if needed."""
+    for fs in _frame_states:
+        if fs.frame == frame:
+            return fs
+    fs = FrameState(frame)
+    _frame_states.append(fs)
+    return fs
+
+
+def remove_frame_state(frame_state):
+    if frame_state in _frame_states:
+        _frame_states.remove(frame_state)
+
+
+def toggle_diacritic(controller, args):
+    """Handle diacritic key press."""
+    try:
+        if args is None or len(args) < 1:
+            return
+
+        if args == diacritics_keys[0]:  # "1": #"rough":
+            diacritic_to_add = hoplite_accent.Diacritic.ROUGH_BREATHING
+        elif args == diacritics_keys[1]:  # "2": #"smooth":
+            diacritic_to_add = hoplite_accent.Diacritic.SMOOTH_BREATHING
+        elif args == diacritics_keys[2]:  # "3": #"acute":
+            diacritic_to_add = hoplite_accent.Diacritic.ACUTE
+        elif args == diacritics_keys[3]:  # "4": #"grave":
+            diacritic_to_add = hoplite_accent.Diacritic.GRAVE
+        elif args == diacritics_keys[4]:  # "5": #"circumflex":
+            diacritic_to_add = hoplite_accent.Diacritic.CIRCUMFLEX
+        elif args == diacritics_keys[5]:  # "6": #"macron":
+            diacritic_to_add = hoplite_accent.Diacritic.MACRON
+        elif args == diacritics_keys[6]:  # "7": #"breve":
+            diacritic_to_add = hoplite_accent.Diacritic.BREVE
+        elif args == diacritics_keys[7]:  # "8": #"iotasub":
+            diacritic_to_add = hoplite_accent.Diacritic.IOTA_SUBSCRIPT
+        elif args == diacritics_keys[8]:  # "9": #"diaeresis":
+            diacritic_to_add = hoplite_accent.Diacritic.DIAERESIS
+        else:
+            return
+
+        xIndexAccess = controller.getSelection()
+        xTextRange = xIndexAccess.getByIndex(0)  # just the first selection
+        xText = xTextRange.getText()
+        xWordCursor = xText.createTextCursorByRange(xTextRange)
+        xWordCursor.collapseToEnd()
+
+        # go right to be sure the cursor we don't miss any combining chars, in case cursor is between a diacritic and the letter; max 6
+        n = 0
+        for i in range(0, 6):
+            xWordCursor.goRight(1, True)
+            s = xWordCursor.getString()
+            if s is not None and len(s) > 0 and s[-1] not in hoplite_accent.combining_diacritics:
+                xWordCursor.collapseToStart()  # roll back one
+                break
+            n = n + 1
+            xWordCursor.collapseToEnd()  # go one by one
+
+        # leave right fixed and go left until no more combining chars
+        for j in range(0, 6 + n):
+            xWordCursor.goLeft(1, True)
+            s = xWordCursor.getString()
+            if s is not None and len(s) > 0 and s[0] not in hoplite_accent.combining_diacritics:  # when != "a" this puts us one further past the comb. chars.
+                break
+
+        # get letter with any following combining chars, we decide what to do inside accent_letter
+        letter_to_accent = xWordCursor.getString()
+        if letter_to_accent is not None and len(letter_to_accent) > 0:
+            new_letter = hoplite_accent.accent_letter(letter_to_accent, diacritic_to_add, unicode_mode, True)
+            if new_letter is not None:
+                xWordCursor.setString(new_letter)
+
+    except Exception:
+        log_exception()
+
+
+class ToolbarHandler(unohelper.Base, XServiceInfo, XInitialization,
+                     XDispatchProvider, XDispatch):
+    """Protocol handler for com.philolog.hoplitekb: URLs.
+
+    LibreOffice creates this per frame and passes the frame via XInitialization.initialize().
+    """
+
+    def __init__(self, ctx, *args):
         self.ctx = ctx
-        self.key_handler = KeyHandler(self, self.ctx)
-        self.kbOn = False
-        self.state = False
-        self.listener = None
+        self.frame = None
+        ensure_settings_loaded(ctx)
+        if args:
+            self.initialize(args)
 
-    def addStatusListener(self, listener, url):
-        self.listener = listener
+    # XInitialization
+    def initialize(self, args):
+        for arg in args:
+            if arg is not None and hasattr(arg, "getController"):  # the XFrame
+                self.frame = arg
+                break
 
-    def removeStatusListener(self, listener, url):
-        pass
+    def _frame_state(self):
+        if self.frame is None:
+            return None
+        return get_frame_state(self.frame)
 
-    def controlEvent(self, ev):
-        pass
-
-    def dispatch(self, url, args):
-        self.state = not self.state
-        if self.listener:
-            ev = FeatureStateEvent(self, url, "", True, False, self.state)
-            # button = ev.source.model
-            # button.backgroundcolor = 432686 if self.state else 16711680
-            self.listener.statusChanged(ev)
-
-        if url.Protocol == Protocol:
-            if url.Path == "open":
-                if self.state:
-                    self.startkb()
-                else:
-                    self.stopkb()
-
+    # XDispatchProvider
     def queryDispatch(self, url, name, flag):
         if url.Protocol == Protocol:
             return self
         return None
 
-    def toggle_diacritic(self, args):
-        """Handle diacritic key press."""
-        try:
-            if args is None or len(args) < 1:
-                return
-
-            desktop = self.ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", self.ctx)
-
-            doc = desktop.getCurrentComponent()
-            # text = doc.Text
-            # cursor = text.createTextCursor()
-
-            if args == diacritics_keys[0]:  # "1": #"rough":
-                diacritic_to_add = hoplite_accent.Diacritic.ROUGH_BREATHING
-            elif args == diacritics_keys[1]:  # "2": #"smooth":
-                diacritic_to_add = hoplite_accent.Diacritic.SMOOTH_BREATHING
-            elif args == diacritics_keys[2]:  # "3": #"acute":
-                diacritic_to_add = hoplite_accent.Diacritic.ACUTE
-            elif args == diacritics_keys[3]:  # "4": #"grave":
-                diacritic_to_add = hoplite_accent.Diacritic.GRAVE
-            elif args == diacritics_keys[4]:  # "5": #"circumflex":
-                diacritic_to_add = hoplite_accent.Diacritic.CIRCUMFLEX
-            elif args == diacritics_keys[5]:  # "6": #"macron":
-                diacritic_to_add = hoplite_accent.Diacritic.MACRON
-            elif args == diacritics_keys[6]:  # "7": #"breve":
-                diacritic_to_add = hoplite_accent.Diacritic.BREVE
-            elif args == diacritics_keys[7]:  # "8": #"iotasub":
-                diacritic_to_add = hoplite_accent.Diacritic.IOTA_SUBSCRIPT
-            elif args == diacritics_keys[8]:  # "9": #"diaeresis":
-                diacritic_to_add = hoplite_accent.Diacritic.DIAERESIS
-            else:
-                return
-
-            xIndexAccess = doc.getCurrentSelection()
-            xTextRange = xIndexAccess.getByIndex(0)  # just the first selection
-            xText = xTextRange.getText()
-            xWordCursor = xText.createTextCursorByRange(xTextRange)
-            xWordCursor.collapseToEnd()
-
-            # go right to be sure the cursor we don't miss any combining chars, in case cursor is between a diacritic and the letter; max 6
-            n = 0
-            for i in range(0, 6):
-                xWordCursor.goRight(1, True)
-                s = xWordCursor.getString()
-                if s is not None and len(s) > 0 and s[-1] not in hoplite_accent.combining_diacritics:
-                    xWordCursor.collapseToStart()  # roll back one
-                    break
-                n = n + 1
-                xWordCursor.collapseToEnd()  # go one by one
-
-            # leave right fixed and go left until no more combining chars
-            for j in range(0, 6 + n):
-                xWordCursor.goLeft(1, True)
-                s = xWordCursor.getString()
-                if s is not None and len(s) > 0 and s[0] not in hoplite_accent.combining_diacritics:  # when != "a" this puts us one further past the comb. chars.
-                    break
-
-            # get letter with any following combining chars, we decide what to do inside accent_letter
-            letter_to_accent = xWordCursor.getString()
-            if letter_to_accent is not None and len(letter_to_accent) > 0:
-                new_letter = hoplite_accent.accent_letter(letter_to_accent, diacritic_to_add, unicode_mode, True)
-                if new_letter is not None:
-                    xWordCursor.setString(new_letter)
-
-        except Exception as e:
-            if False:
-                print(e)
-            # text.insert_string( cursor, str(e), 0 ) #print exception
-            # print('hello python to console')
-            pass
-
     def queryDispatches(self, requests):
-        # never called
-        dispatches = \
-            [self.queryDispatch(r.FeatureURL, r.FrameName, r.SearchFlags)
-                for r in requests]
-        return dispatches
-
-    def startkb(self):
-        smgr = self.ctx.getServiceManager()
-        self.desktop = smgr.createInstanceWithContext(
-            "com.sun.star.frame.Desktop", self.ctx)
-        doc = self.desktop.getCurrentComponent()
-        controller = doc.getCurrentController()
-        # controller.removeKeyHandler(self.key_handler) #be sure there is only
-        controller.addKeyHandler(self.key_handler)
-
-    def stopkb(self):
-        smgr = self.ctx.getServiceManager()
-        self.desktop = smgr.createInstanceWithContext(
-            "com.sun.star.frame.Desktop", self.ctx)
-        doc = self.desktop.getCurrentComponent()
-        controller = doc.getCurrentController()
-        controller.removeKeyHandler(self.key_handler)
+        return [self.queryDispatch(r.FeatureURL, r.FrameName, r.SearchFlags) for r in requests]
 
     # XDispatch
-    # def dispatch(self, url, args):
-    #     if url.Protocol == Protocol:
-    #         if url.Path == "open":
-    #             if self.kbOn:
-    #                 self.stopkb()
-    #             else:
-    #                 self.startkb()
+    def dispatch(self, url, args):
+        if url.Protocol != Protocol or url.Path != TogglePath:
+            return
+        fs = self._frame_state()
+        if fs is None:
+            return
+        try:
+            fs.set_enabled(not fs.enabled)
+        except Exception:
+            log_exception()
+
+    def addStatusListener(self, listener, url):
+        fs = self._frame_state()
+        if fs is not None and listener is not None:
+            fs.add_listener(listener, url)
+
+    def removeStatusListener(self, listener, url):
+        fs = self._frame_state()
+        if fs is not None:
+            fs.remove_listener(listener, url)
+
+    # XServiceInfo
+    def getImplementationName(self):
+        return ImplementationName
+
+    def supportsService(self, name):
+        return name == ServiceName
+
+    def getSupportedServiceNames(self):
+        return (ServiceName,)
 
 
 # uno implementation
@@ -345,17 +422,39 @@ g_ImplementationHelper.addImplementation(
 
 
 # Settings
-def initialize_options_once():
+SETTINGS_NODE = "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode"
+DEFAULT_DIACRITIC_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+_settings_loaded = False
+
+
+def ensure_settings_loaded(ctx=None):
+    """Load settings the first time they are needed, rather than when the module is imported.
+
+    An error here must not prevent the component from being created, so fall back to defaults.
+    """
+    global _settings_loaded
+    if _settings_loaded:
+        return
+    _settings_loaded = True
+    try:
+        initialize_options_once(ctx)
+    except Exception:
+        log_exception()
+    try:
+        load_diacritic_keys(ctx)
+    except Exception:
+        log_exception()
+        set_diacritic_keys(list(DEFAULT_DIACRITIC_KEYS))
+
+
+def initialize_options_once(ctx=None):
     """Set initial unicode mode."""
 
-    ctx = uno.getComponentContext()
+    ctx = ctx or uno.getComponentContext()
     smgr = ctx.getServiceManager()
-    readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode")
-    defaults = readConfig("Defaults/Width", "Defaults/Height", "Defaults/UnicodeMode")
-    # set current value
-    cfgnames = "Width", "Height", "UnicodeMode"
-    maxwidth, maxheight, umode = readConfig(*cfgnames)
-    umode = umode or defaults[2]
+    readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, SETTINGS_NODE)
+    default_umode = readConfig("Defaults/UnicodeMode")
+    umode = readConfig("UnicodeMode") or default_umode
     if umode == "PrecomposedPUA":
         set_unicode_mode(hoplite_accent.UnicodeMode.PRECOMPOSED_WITH_PUA)  # 1
     elif umode == "CombiningOnly":
@@ -364,30 +463,17 @@ def initialize_options_once():
         set_unicode_mode(hoplite_accent.UnicodeMode.PRECOMPOSED)  # 0
 
 
-def load_diacritic_keys():
-    """Set initial diacritic key mapping."""
+def load_diacritic_keys(ctx=None):
+    """Set diacritic key mapping. Also called by the options dialog after the user changes it."""
 
-    ctx = uno.getComponentContext()
+    ctx = ctx or uno.getComponentContext()
     smgr = ctx.getServiceManager()
-    readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, "/com.philolog.hoplitekb.ExtensionData/Leaves/HKBSettingsNode")
-    defaults = readConfig("Defaults/Width", "Defaults/Height", "Defaults/UnicodeMode", "Defaults/roughKey", "Defaults/smoothKey", "Defaults/acuteKey", "Defaults/graveKey", "Defaults/circumflexKey", "Defaults/macronKey", "Defaults/breveKey", "Defaults/iotaKey", "Defaults/diaeresisKey")
-    # set current value
-    cfgnames = "Width", "Height", "UnicodeMode", "roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey"
-    maxwidth, maxheight, umode, roughKey, smoothKey, acuteKey, graveKey, circumflexKey, macronKey, breveKey, iotaKey, diaeresisKey = readConfig(*cfgnames)
-    roughKey = roughKey or defaults[3]
-    smoothKey = smoothKey or defaults[4]
-    acuteKey = acuteKey or defaults[5]
-    graveKey = graveKey or defaults[6]
-    circumflexKey = circumflexKey or defaults[7]
-    macronKey = macronKey or defaults[8]
-    breveKey = breveKey or defaults[9]
-    iotaKey = iotaKey or defaults[10]
-    diaeresisKey = diaeresisKey or defaults[11]
-    set_diacritic_keys([roughKey, smoothKey, acuteKey, graveKey, circumflexKey, macronKey, breveKey, iotaKey, diaeresisKey])
+    readConfig, writeConfig = options_dialog.createConfigAccessor(ctx, smgr, SETTINGS_NODE)
+    cfgnames = ("roughKey", "smoothKey", "acuteKey", "graveKey", "circumflexKey", "macronKey", "breveKey", "iotaKey", "diaeresisKey")
+    defaults = readConfig(*["Defaults/" + name for name in cfgnames])
+    values = readConfig(*cfgnames)
+    set_diacritic_keys([value or default for value, default in zip(values, defaults)])
 
-
-initialize_options_once()
-load_diacritic_keys()
 
 IMPLE_NAME = "com.philolog.hoplitekb.OptionsDialog"
 SERVICE_NAME = "com.philolog.hoplitekb.OptionsDialog"
@@ -396,6 +482,7 @@ SERVICE_NAME = "com.philolog.hoplitekb.OptionsDialog"
 # set_unicode_mode() and load_diacritic_keys() are passed into options_dialog.py here
 def create(ctx, *args):
     """Create option dialog to set unicode mode and diacritic key mapping."""
+    ensure_settings_loaded(ctx)
     return options_dialog.create(ctx, *args, imple_name=IMPLE_NAME, service_name=SERVICE_NAME, on_options_changed=set_unicode_mode, reload_diacritics_keys=load_diacritic_keys)
 
 
