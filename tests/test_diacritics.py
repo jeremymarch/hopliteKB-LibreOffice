@@ -149,6 +149,38 @@ def test_combining_diacritics():
     assert letter == "α\u0304\u0314\u0345"
 
 
+def test_nfd_combining():
+    import unicodedata
+
+    # every reachable output in COMBINING_ONLY mode must be NFD normalized
+    for toggle_off in (True, False):
+        seen = set()
+        frontier = list("αεηιουωΑΕΗΙΟΥΩρΡ")
+        while frontier:
+            cur = frontier.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            assert unicodedata.normalize("NFD", cur) == cur, [hex(ord(c)) for c in cur]
+            for d in Diacritic:
+                out = accent_letter(cur, d, UnicodeMode.COMBINING_ONLY, toggle_off)
+                if out is not None:
+                    frontier.append(out)
+
+    # rho: combining breathings in combining mode
+    assert accent_letter("ρ", Diacritic.ROUGH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "ῥ"
+    assert accent_letter("ρ", Diacritic.SMOOTH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "ῤ"
+    assert accent_letter("Ρ", Diacritic.ROUGH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "Ῥ"
+    assert accent_letter("ῥ", Diacritic.ROUGH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "ρ"
+    assert accent_letter("ῥ", Diacritic.SMOOTH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "ῤ"
+    assert accent_letter("Ρ", Diacritic.SMOOTH_BREATHING, UnicodeMode.COMBINING_ONLY, True) is None
+    # precomposed rho is converted to combining
+    assert accent_letter("ῤ", Diacritic.ROUGH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "ῥ"
+    # combining rho is converted to precomposed in precomposed mode
+    assert accent_letter("ῤ", Diacritic.ROUGH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "ῥ"
+    assert accent_letter("Ῥ", Diacritic.ROUGH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "Ρ"
+
+
 def test_tonos_oxia():
     # recognize alpha with acute (oxia)
     letter = accent_letter("\u1F71", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True)

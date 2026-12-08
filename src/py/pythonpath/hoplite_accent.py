@@ -263,6 +263,34 @@ additional_precomposed = {cp: (letter_idx, _BREVE) for letter_idx, cp in precomp
 additional_precomposed['\u1FD3'] = (LetterIdx.IOTA, _DIAERESIS | _ACUTE)
 additional_precomposed['\u1FE3'] = (LetterIdx.UPSILON, _DIAERESIS | _ACUTE)
 
+# rho is handled separately because it only takes breathings
+# key: precomposed (NFC) form, value: (is_capital, breathing or None); capital rho has no form with smooth breathing
+rho_precomposed = {
+    '\u03C1': (False, None),
+    '\u1FE5': (False, Diacritic.ROUGH_BREATHING),
+    '\u1FE4': (False, Diacritic.SMOOTH_BREATHING),
+    '\u03A1': (True, None),
+    '\u1FEC': (True, Diacritic.ROUGH_BREATHING),
+}
+# recognize both precomposed and combining (NFD) forms as input
+rho_forms = dict(rho_precomposed)
+for _cp, (_is_capital, _breathing) in rho_precomposed.items():
+    if _breathing is not None:
+        rho_forms[('\u03A1' if _is_capital else '\u03C1') + combining_diacritics[_breathing]] = (_is_capital, _breathing)
+
+
+def make_rho(is_capital, breathing, unicode_mode):
+    """Return rho with breathing (or None for no breathing): precomposed (NFC), or combining (NFD) in COMBINING_ONLY mode."""
+    base = '\u03A1' if is_capital else '\u03C1'
+    if breathing is None:
+        return base
+    if unicode_mode == UnicodeMode.COMBINING_ONLY:
+        return base + combining_diacritics[breathing]
+    for cp, value in rho_precomposed.items():
+        if value == (is_capital, breathing):
+            return cp
+    return None
+
 
 def get_precomposed_letter(letter_idx, diacritic_bits):
     """Returns a precomposed letter for the supplied letter index and diacritic bits."""
@@ -455,28 +483,12 @@ def accent_letter(letter, diacritic, unicode_mode, toggle_off):
         unicode_mode = UnicodeMode.PRECOMPOSED
 
     # 0. handle special case of rho
-    rho = '\u03c1'
-    rho_with_dasia = '\u1fe5'
-    rho_with_psili = '\u1fe4'
-    rho_cap = '\u03a1'
-    rho_cap_with_dasia = '\u1fec'
-
-    if letter == rho and diacritic == Diacritic.ROUGH_BREATHING:
-        return rho_with_dasia
-    elif letter == rho_with_dasia and diacritic == Diacritic.ROUGH_BREATHING:
-        return rho
-    elif letter == rho_cap and diacritic == Diacritic.ROUGH_BREATHING:
-        return rho_cap_with_dasia
-    elif letter == rho_cap_with_dasia and diacritic == Diacritic.ROUGH_BREATHING:
-        return rho_cap
-    elif letter == rho_with_psili and diacritic == Diacritic.ROUGH_BREATHING:
-        return rho_with_dasia
-    elif letter == rho and diacritic == Diacritic.SMOOTH_BREATHING:
-        return rho_with_psili
-    elif letter == rho_with_psili and diacritic == Diacritic.SMOOTH_BREATHING:
-        return rho
-    elif letter == rho_with_dasia and diacritic == Diacritic.SMOOTH_BREATHING:
-        return rho_with_psili
+    if letter in rho_forms and diacritic in (Diacritic.ROUGH_BREATHING, Diacritic.SMOOTH_BREATHING):
+        (is_capital, breathing) = rho_forms[letter]
+        if diacritic == Diacritic.SMOOTH_BREATHING and is_capital:
+            return None  # capital rho does not take smooth breathing
+        breathing = None if breathing == diacritic else diacritic  # toggle or replace
+        return make_rho(is_capital, breathing, unicode_mode)
 
     # 1. analyze the letter to be accented
     (letter_idx, diacritic_bits) = analyze_letter(letter)
