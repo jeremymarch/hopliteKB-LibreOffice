@@ -17,7 +17,8 @@ For LibreOffice 5.2 and up on Linux, Mac, and Windows.
 
 For best results, use a polytonic Greek font such as: 
 * [New Athena Unicode](https://apagreekkeys.org/NAUdownload.html)
-* [IFAOGrec Unicode](http://www.ifao.egnet.net/publications/publier/outils-ed/polices/#grec)
+* [IFAOGrec Unicode version 4+](https://ralphhancock.net/igu-en.html)
+* [Gentium version 7+](https://software.sil.org/gentium/download)
 
 ## Installation:
 The extension is contained in the file hoplitekb.oxt.  Download this file from the [**release**](https://github.com/jeremymarch/HopliteKB-LibreOffice/releases) tab above.  From LibreOffice, add the extension by going to Tools -> Extension Manager and clicking Add; select the file hoplitekb.oxt and restart LibreOffice.
