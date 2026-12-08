@@ -16,15 +16,15 @@
  </dlg:styles>
  <dlg:bulletinboard>
   <dlg:text dlg:style-id="0" dlg:id="HKBTitle" dlg:tab-index="0" dlg:left="3" dlg:top="3" dlg:width="155" dlg:height="8" dlg:value="Hoplite Polytonic Greek Keyboard Settings"/>
-  <dlg:titledbox dlg:id="options" dlg:tab-index="1" dlg:left="3" dlg:top="18" dlg:width="120" dlg:height="50">
+  <dlg:titledbox dlg:id="options" dlg:tab-index="1" dlg:left="3" dlg:top="18" dlg:width="140" dlg:height="50">
    <dlg:title dlg:value="Unicode Mode"/>
   </dlg:titledbox>
   <dlg:radiogroup>
-   <dlg:radio dlg:id="PrecomposedOption" dlg:tab-index="12" dlg:left="8" dlg:top="23" dlg:width="232" dlg:height="21" dlg:help-text="Use precomposed unicode characters where possible." dlg:value="Precomposed (recommended)" dlg:valign="center" dlg:multiline="true"/>
+   <dlg:radio dlg:id="PrecomposedOption" dlg:tab-index="12" dlg:left="8" dlg:top="23" dlg:width="232" dlg:height="21" dlg:help-text="Use precomposed unicode characters where possible." dlg:value="Precomposed NFC (recommended)" dlg:valign="center" dlg:multiline="true"/>
    <dlg:radio dlg:id="PrecomposedPUAOption" dlg:tab-index="13" dlg:left="8" dlg:top="35" dlg:width="232" dlg:height="21" dlg:help-text="Use precomposed unicode characters including private use area characters where possible." dlg:value="Precomposed with PUA" dlg:valign="center" dlg:multiline="true"/>
-   <dlg:radio dlg:id="CombiningOption" dlg:tab-index="14" dlg:left="8" dlg:top="47" dlg:width="232" dlg:height="21" dlg:help-text="Use combining characters for diacritics." dlg:value="Combining-Only" dlg:valign="center" dlg:multiline="true"/>
+   <dlg:radio dlg:id="CombiningOption" dlg:tab-index="14" dlg:left="8" dlg:top="47" dlg:width="232" dlg:height="21" dlg:help-text="Use combining characters for diacritics." dlg:value="Combining NFD" dlg:valign="center" dlg:multiline="true"/>
   </dlg:radiogroup>
-  <dlg:titledbox dlg:id="InstructionsBox" dlg:tab-index="2" dlg:left="3" dlg:top="70" dlg:width="120" dlg:height="112">
+  <dlg:titledbox dlg:id="InstructionsBox" dlg:tab-index="2" dlg:left="3" dlg:top="70" dlg:width="140" dlg:height="112">
    <dlg:title dlg:value="Diacritic Keys"/>
   </dlg:titledbox>
   <dlg:text dlg:id="rough" dlg:tab-index="3" dlg:left="23" dlg:top="82" dlg:width="224" dlg:height="8" dlg:value="- Rough breathing"/>
