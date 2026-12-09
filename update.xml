@@ -8,7 +8,7 @@
   xmlns:l="http://libreoffice.org/extensions/description/2011"
   xmlns:xlink="http://www.w3.org/1999/xlink">
 	<identifier value="com.philolog.hoplitekb" />
-	<version value="2.4" />
+	<version value="2.4.1" />
 	<dependencies>
 		<l:LibreOffice-minimal-version d:name="LibreOffice 6.2" value="6.2" />
 	</dependencies>
