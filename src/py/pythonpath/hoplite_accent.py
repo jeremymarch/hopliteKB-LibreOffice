@@ -16,6 +16,7 @@ polytonic Greek letters.  Call the function accent_letter() which is
 located at the bottom of this module.  The rest of the functions are
 helper functions for accent_letter()."""
 
+import unicodedata
 from enum import IntEnum
 
 
@@ -347,12 +348,19 @@ def make_letter(letter_idx, diacritic_bits, unicode_mode):
 
         return new_letter
     else:
+        requested_bits = diacritic_bits
         add_iota_subscript = False
         if unicode_mode == UnicodeMode.PRECOMPOSED_WITH_PUA and (diacritic_bits & (_IOTA_SUB | _MACRON)) == (_IOTA_SUB | _MACRON):
             diacritic_bits &= ~_IOTA_SUB  # so we don't get two iota subscripts
             add_iota_subscript = True
 
         new_letter = get_precomposed_letter(letter_idx, diacritic_bits)
+
+        # '\u0000' in precomposed_codepoints means there is no precomposed character for this combination
+        # (e.g. capital alpha with acute and iota subscript): fall back to combining diacritics, NFC normalized,
+        # rather than returning a NUL character.
+        if new_letter == '\u0000':
+            return unicodedata.normalize('NFC', make_letter(letter_idx, requested_bits, UnicodeMode.COMBINING_ONLY))
 
         if add_iota_subscript is True:
             new_letter += COMBINING_IOTA_SUBSCRIPT
@@ -367,7 +375,7 @@ def update_diacritics(letter_idx, diacritic_bits, diacritic_to_add, toggle_off):
     """Adjust existing diacritics based on diacritic being added."""
 
     # special case for diaeresis and capital iota/capital upsilon
-    if diacritic_to_add == Diacritic.DIAERESIS and letter_idx == LetterIdx.IOTA_CAP or letter_idx == LetterIdx.UPSILON_CAP:
+    if diacritic_to_add == Diacritic.DIAERESIS and (letter_idx == LetterIdx.IOTA_CAP or letter_idx == LetterIdx.UPSILON_CAP):
         diacritic_bits &= ~(_ACUTE | _GRAVE | _CIRCUMFLEX | _MACRON)  # turn off
 
     # if toggle_off is True and diacritic is already set on the letter, toggle the diacritic off

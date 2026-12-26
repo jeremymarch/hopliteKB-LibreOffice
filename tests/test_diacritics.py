@@ -265,3 +265,51 @@ def test_tonos_oxia():
     # omega with acute (oxia): change to tonos when rewriting
     letter = accent_letter("\u1F7D", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, False)
     assert letter == "\u03CE"
+
+
+def test_no_nul_character():
+    from itertools import product
+
+    # no key sequence may produce a NUL character ('\u0000' marks missing entries in precomposed_codepoints)
+    for mode in (UnicodeMode.PRECOMPOSED, UnicodeMode.PRECOMPOSED_WITH_PUA, UnicodeMode.COMBINING_ONLY):
+        for letter in "αεηιουωΑΕΗΙΟΥΩρΡ":
+            for n in range(1, 4):
+                for keys in product(list(Diacritic), repeat=n):
+                    cur = letter
+                    for d in keys:
+                        new_letter = accent_letter(cur, d, mode, True)
+                        if new_letter is not None:  # the extension leaves the letter unchanged on None
+                            cur = new_letter
+                    assert "\u0000" not in cur, (mode, letter, keys)
+
+
+def test_no_precomposed_falls_back_to_combining():
+    # combinations without a precomposed character use combining diacritics, NFC normalized
+    assert accent_letter("Ά", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True) == "\u0386\u0345"
+    assert accent_letter("Ή", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True) == "\u0389\u0345"
+    assert accent_letter("Ώ", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True) == "\u038F\u0345"
+    assert accent_letter("ᾼ", Diacritic.GRAVE, UnicodeMode.PRECOMPOSED, True) == "\u1FBA\u0345"
+    assert accent_letter("Ϊ", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "\u03AA\u0301"
+    assert accent_letter("Υ", Diacritic.SMOOTH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "\u03A5\u0313"
+
+    # PUA mode has no capital letters with macron + another diacritic
+    assert accent_letter("Ᾱ", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED_WITH_PUA, True) == "\u1FB9\u0301"
+    assert accent_letter("Ἀ", Diacritic.MACRON, UnicodeMode.PRECOMPOSED_WITH_PUA, True) == "\u1FB9\u0313"
+
+    # the fallback output is recognized as input: toggle off, or add a diacritic to reach a precomposed letter
+    assert accent_letter("\u0386\u0345", Diacritic.IOTA_SUBSCRIPT, UnicodeMode.PRECOMPOSED, True) == "Ά"
+    assert accent_letter("\u0386\u0345", Diacritic.SMOOTH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "\u1F8C"
+    assert accent_letter("\u03AA\u0301", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "Ϊ"
+
+
+def test_capital_upsilon_keeps_accents():
+    # adding a diacritic other than diaeresis to capital upsilon must not remove its accent or macron
+    assert accent_letter("Ύ", Diacritic.ROUGH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "\u1F5D"
+    assert accent_letter("Ὺ", Diacritic.ROUGH_BREATHING, UnicodeMode.PRECOMPOSED, True) == "\u1F5B"
+    assert accent_letter("Ύ", Diacritic.BREVE, UnicodeMode.PRECOMPOSED, True) == "\u1FE8\u0301"
+    assert accent_letter("Ύ", Diacritic.MACRON, UnicodeMode.PRECOMPOSED, True) == "\u1FE9\u0301"
+    assert accent_letter("Ύ", Diacritic.ROUGH_BREATHING, UnicodeMode.COMBINING_ONLY, True) == "Υ\u0314\u0301"
+
+    # adding diaeresis to capital iota or upsilon still removes the accent
+    assert accent_letter("Ύ", Diacritic.DIAERESIS, UnicodeMode.PRECOMPOSED, True) == "\u03AB"
+    assert accent_letter("Ί", Diacritic.DIAERESIS, UnicodeMode.PRECOMPOSED, True) == "\u03AA"
