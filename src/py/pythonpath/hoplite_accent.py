@@ -216,14 +216,14 @@ diacritic_bitmasks = [_MACRON, _BREVE, _DIAERESIS, _ROUGH, _SMOOTH, _ACUTE, _GRA
 # e.g. when turning on macron, turn off circumflex and breve
 cancel_diacritics = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 cancel_diacritics[Diacritic.MACRON] = ~(_CIRCUMFLEX | _BREVE)
-cancel_diacritics[Diacritic.BREVE] = ~(_CIRCUMFLEX | _MACRON)
+cancel_diacritics[Diacritic.BREVE] = ~(_CIRCUMFLEX | _MACRON | _IOTA_SUB)  # iota subscript is only for long vowels
 cancel_diacritics[Diacritic.DIAERESIS] = ~(_SMOOTH | _ROUGH)
 cancel_diacritics[Diacritic.ROUGH_BREATHING] = ~(_SMOOTH | _DIAERESIS)
 cancel_diacritics[Diacritic.SMOOTH_BREATHING] = ~(_ROUGH | _DIAERESIS)
 cancel_diacritics[Diacritic.ACUTE] = ~(_GRAVE | _CIRCUMFLEX)
 cancel_diacritics[Diacritic.GRAVE] = ~(_ACUTE | _CIRCUMFLEX)
 cancel_diacritics[Diacritic.CIRCUMFLEX] = ~(_ACUTE | _GRAVE | _MACRON | _BREVE)
-cancel_diacritics[Diacritic.IOTA_SUBSCRIPT] = ~0  # nothing
+cancel_diacritics[Diacritic.IOTA_SUBSCRIPT] = ~_BREVE
 
 # code points for precomposed letters:
 # 1st dimension is the vowel: indices correspond to LetterIdx
@@ -257,9 +257,21 @@ precomposed_breve = {
     LetterIdx.UPSILON_CAP: '\u1FE8',
 }
 
+# private use area letters with breve and a breathing and/or accent, for PRECOMPOSED_WITH_PUA mode.
+# These are the same code points as in the polytonic-greek crate. There are none for capitals.
+# key: (LetterIdx, diacritic bitmask)
+_breve_pua_bitmasks = [_SMOOTH, _SMOOTH | _ACUTE, _SMOOTH | _GRAVE, _ROUGH, _ROUGH | _ACUTE, _ROUGH | _GRAVE, _ACUTE, _GRAVE]
+_breve_pua_letters = {
+    LetterIdx.ALPHA: ['\uEAF9', '\uEB0C', '\uEAFA', '\uEB0B', '\uEAFB', '\uEAFC', '\uEB0A', '\uEAF8'],
+    LetterIdx.IOTA: ['\uEB41', '\uEB42', '\uEB45', '\uEB43', '\uEB47', '\uEB48', '\uEB40', '\uEB44'],
+    LetterIdx.UPSILON: ['\uEB84', '\uEB85', '\uEB88', '\uEB82', '\uEB89', '\uEB8A', '\uEB81', '\uEB83'],
+}
+pua_breve = {(letter_idx, _BREVE | bits): cp for letter_idx, cps in _breve_pua_letters.items() for bits, cp in zip(_breve_pua_bitmasks, cps)}
+
 # precomposed letters not found in precomposed_codepoints which we still recognize as input:
 # key: codepoint, value: (LetterIdx, diacritic bitmask)
 additional_precomposed = {cp: (letter_idx, _BREVE) for letter_idx, cp in precomposed_breve.items()}
+additional_precomposed.update({cp: key for key, cp in pua_breve.items()})
 # legacy (non-NFC) oxia forms which earlier versions emitted for diaeresis + acute
 additional_precomposed['\u1FD3'] = (LetterIdx.IOTA, _DIAERESIS | _ACUTE)
 additional_precomposed['\u1FE3'] = (LetterIdx.UPSILON, _DIAERESIS | _ACUTE)
@@ -316,6 +328,12 @@ def make_letter(letter_idx, diacritic_bits, unicode_mode):
     Use only combining accents
 
     """
+
+    if unicode_mode == UnicodeMode.PRECOMPOSED_WITH_PUA:
+        # existing text can have breve with iota subscript: like macron, the iota subscript is combining
+        breve_letter = pua_breve.get((letter_idx, diacritic_bits & ~_IOTA_SUB))
+        if breve_letter is not None:
+            return breve_letter + (COMBINING_IOTA_SUBSCRIPT if diacritic_bits & _IOTA_SUB else "")
 
     new_letter = ""
     # fallback if macron + one more diacritic
@@ -394,15 +412,22 @@ def update_diacritics(letter_idx, diacritic_bits, diacritic_to_add, toggle_off):
     # turn off diacritics in the appropriate cancel_diacritics list item
     diacritic_bits &= cancel_diacritics[diacritic_to_add]
 
+    # capitals only take a circumflex together with a breathing: if the breathing was removed, remove both
+    if diacritic_to_add in (Diacritic.ROUGH_BREATHING, Diacritic.SMOOTH_BREATHING) and letter_idx >= LetterIdx.ALPHA_CAP and not diacritic_bits & (_ROUGH | _SMOOTH):
+        diacritic_bits &= ~_CIRCUMFLEX
+
     return diacritic_bits
 
 
-def is_legal_diacritic_for_letter(letter_idx, diacritic):
-    """Is this diacritic allowed on this letter?"""
+def is_legal_diacritic_for_letter(letter_idx, diacritic, diacritic_bits):
+    """Is this diacritic allowed on this letter, which already has the diacritics in diacritic_bits?"""
 
     # match these strings to the arguments in the accelerators
     if diacritic == Diacritic.CIRCUMFLEX:
-        if letter_idx != LetterIdx.ALPHA and letter_idx != LetterIdx.ETA and letter_idx != LetterIdx.IOTA and letter_idx != LetterIdx.UPSILON and letter_idx != LetterIdx.OMEGA:  # and letter_idx != LetterIdx.ALPHA_CAP and letter_idx != LetterIdx.ETA_CAP and letter_idx != LetterIdx.IOTA_CAP and letter_idx != LetterIdx.UPSILON_CAP and letter_idx != LetterIdx.OMEGA_CAP:
+        if letter_idx in (LetterIdx.EPSILON, LetterIdx.OMICRON, LetterIdx.EPSILON_CAP, LetterIdx.OMICRON_CAP):
+            return False
+        # capitals need a breathing first, but an existing circumflex can always be turned off
+        if letter_idx >= LetterIdx.ALPHA_CAP and not diacritic_bits & (_ROUGH | _SMOOTH | _CIRCUMFLEX):
             return False
     elif diacritic == Diacritic.MACRON:
         if letter_idx != LetterIdx.ALPHA and letter_idx != LetterIdx.IOTA and letter_idx != LetterIdx.UPSILON and letter_idx != LetterIdx.ALPHA_CAP and letter_idx != LetterIdx.IOTA_CAP and letter_idx != LetterIdx.UPSILON_CAP:
@@ -510,7 +535,7 @@ def accent_letter(letter, diacritic, unicode_mode, toggle_off):
         return None
 
     # 2. is it legal to add this diacritic to this letter?
-    if is_legal_diacritic_for_letter(letter_idx, diacritic) is False:
+    if is_legal_diacritic_for_letter(letter_idx, diacritic, diacritic_bits) is False:
         return None
 
     # 3. add new diacritic to the existing diacritics, making adjustments accordingly

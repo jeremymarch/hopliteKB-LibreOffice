@@ -339,3 +339,68 @@ def test_existing_marks_are_not_lost():
     assert accent_letter("\u1FB1\u0342", Diacritic.SMOOTH_BREATHING, UnicodeMode.PRECOMPOSED_WITH_PUA, True) == "\u1FB1\u0313\u0342"
     # epsilon with macron
     assert accent_letter("ε\u0304", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "ε\u0304\u0301"
+
+
+def test_capital_circumflex():
+    def press(letter, diacritic, mode=UnicodeMode.PRECOMPOSED):
+        return accent_letter(letter, diacritic, mode, True)
+
+    # only together with a breathing
+    assert press("Η", Diacritic.CIRCUMFLEX) is None
+    assert press("Ή", Diacritic.CIRCUMFLEX) is None
+    assert press("Ἐ", Diacritic.CIRCUMFLEX) is None
+    assert press("Ἠ", Diacritic.CIRCUMFLEX) == "\u1F2E"
+    assert press("Ἄ", Diacritic.CIRCUMFLEX) == "\u1F0E"
+    assert press("ᾩ", Diacritic.CIRCUMFLEX) == "\u1FAF"
+    assert press("Ὠ", Diacritic.CIRCUMFLEX, UnicodeMode.COMBINING_ONLY) == "Ω\u0313\u0342"
+
+    assert press("Ἦ", Diacritic.CIRCUMFLEX) == "\u1F28"  # toggle off
+    assert press("Ἦ", Diacritic.ROUGH_BREATHING) == "\u1F2F"  # change breathing
+    assert press("Ἦ", Diacritic.SMOOTH_BREATHING) == "Η"  # removing the breathing removes both
+    assert press("Η\u0342", Diacritic.CIRCUMFLEX) == "Η"  # existing text
+
+    # lower case is not affected
+    assert press("η", Diacritic.CIRCUMFLEX) == "ῆ"
+    assert press("ἦ", Diacritic.SMOOTH_BREATHING) == "ῆ"
+
+
+def test_breve_and_iota_subscript_cancel():
+    for mode in (UnicodeMode.PRECOMPOSED, UnicodeMode.PRECOMPOSED_WITH_PUA):
+        assert accent_letter("\u1FB0", Diacritic.IOTA_SUBSCRIPT, mode, True) == "ᾳ"
+        assert accent_letter("ᾳ", Diacritic.BREVE, mode, True) == "\u1FB0"
+    # macron can still be combined with iota subscript
+    assert accent_letter("ᾳ", Diacritic.MACRON, UnicodeMode.PRECOMPOSED, True) == "\u1FB1\u0345"
+
+
+def test_pua_breve():
+    PUA = UnicodeMode.PRECOMPOSED_WITH_PUA
+    expected = {
+        "α": "\uEAF9\uEB0C\uEAFA\uEB0B\uEAFB\uEAFC\uEB0A\uEAF8",
+        "ι": "\uEB41\uEB42\uEB45\uEB43\uEB47\uEB48\uEB40\uEB44",
+        "υ": "\uEB84\uEB85\uEB88\uEB82\uEB89\uEB8A\uEB81\uEB83",
+    }
+    combinations = [
+        (Diacritic.SMOOTH_BREATHING,), (Diacritic.SMOOTH_BREATHING, Diacritic.ACUTE), (Diacritic.SMOOTH_BREATHING, Diacritic.GRAVE),
+        (Diacritic.ROUGH_BREATHING,), (Diacritic.ROUGH_BREATHING, Diacritic.ACUTE), (Diacritic.ROUGH_BREATHING, Diacritic.GRAVE),
+        (Diacritic.ACUTE,), (Diacritic.GRAVE,),
+    ]
+    for letter, characters in expected.items():
+        for combination, character in zip(combinations, characters):
+            # breve typed first or last
+            for keys in ((Diacritic.BREVE,) + combination, combination + (Diacritic.BREVE,)):
+                cur = letter
+                for d in keys:
+                    cur = accent_letter(cur, d, PUA, True)
+                assert cur == character, (letter, keys)
+            # recognized as input in every mode: toggling breve off leaves the other diacritics
+            for mode in (UnicodeMode.PRECOMPOSED, PUA, UnicodeMode.COMBINING_ONLY):
+                without_breve = letter
+                for d in combination:
+                    without_breve = accent_letter(without_breve, d, mode, True)
+                assert accent_letter(character, Diacritic.BREVE, mode, True) == without_breve
+
+    # only breve, and capitals, have no private use character
+    assert accent_letter("α", Diacritic.BREVE, PUA, True) == "\u1FB0"
+    assert accent_letter("\u1FB8", Diacritic.ACUTE, PUA, True) == "\u1FB8\u0301"
+    # the other modes do not produce private use characters
+    assert accent_letter("\u1FB0", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "\u1FB0\u0301"
