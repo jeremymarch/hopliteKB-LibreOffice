@@ -294,8 +294,12 @@ def make_rho(is_capital, breathing, unicode_mode):
 
 
 def get_precomposed_letter(letter_idx, diacritic_bits):
-    """Returns a precomposed letter for the supplied letter index and diacritic bits."""
-    diacritic_idx = bitmask_to_precomposed_idx.get(diacritic_bits, 0)  # default to 0 if not in dictionary
+    """Returns a precomposed letter for the supplied letter index and diacritic bits, or '\\u0000' if there is none."""
+    if diacritic_bits == 0:
+        return letter_idx_to_codepoint(letter_idx)
+    diacritic_idx = bitmask_to_precomposed_idx.get(diacritic_bits)
+    if diacritic_idx is None:
+        return '\u0000'  # unknown combination: do not silently drop its diacritics
     return precomposed_codepoints[letter_idx][diacritic_idx]
 
 
@@ -333,8 +337,10 @@ def make_letter(letter_idx, diacritic_bits, unicode_mode):
         # so the result is NFC normalized (e.g. U+1FB1 U+0313 rather than U+03B1 U+0304 U+0313).
         # legacy PRECOMPOSED_HC mode always uses a combining macron, so it is excluded.
         if unicode_mode in (UnicodeMode.PRECOMPOSED, UnicodeMode.PRECOMPOSED_WITH_PUA):
-            if (diacritic_bits & _MACRON) == _MACRON:
-                new_letter = precomposed_codepoints[letter_idx][DiacriticIdx.MACRON_PRECOMPOSED]
+            # letters with no precomposed macron or breve (e.g. epsilon) keep the combining character
+            precomposed_macron = precomposed_codepoints[letter_idx][DiacriticIdx.MACRON_PRECOMPOSED]
+            if (diacritic_bits & _MACRON) == _MACRON and precomposed_macron != '\u0000':
+                new_letter = precomposed_macron
                 diacritic_bits &= ~_MACRON
             elif (diacritic_bits & _BREVE) == _BREVE and letter_idx in precomposed_breve:
                 new_letter = precomposed_breve[letter_idx]

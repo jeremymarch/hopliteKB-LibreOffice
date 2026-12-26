@@ -43,9 +43,16 @@ def get_text_range(controller):
     """Get the selected range of text in the LibreOffice document.
 
     If no text is currently selected, this will be the cursor position.
+    Returns None if the selection is not a single range of text.
     """
 
     xIndexAccess = controller.getSelection()
+
+    # the selection can also be a shape, frame, image or table cells. Shapes in particular must not
+    # be treated as text: setString() on a shape replaces all of its text.
+    if not hasattr(xIndexAccess, "supportsService") or not xIndexAccess.supportsService("com.sun.star.text.TextRanges"):
+        return None
+
     count = xIndexAccess.getCount()
 
     # don't handle multiple selections
@@ -55,16 +62,59 @@ def get_text_range(controller):
     return xIndexAccess.getByIndex(0)  # allow ranges with length greater than zero: will replace whole range with character
 
 
-# insert a string at the selected text range
+def is_position_protected(position):
+    """Is this position in a protected section, table cell or frame?"""
+
+    # for nested sections only the innermost counts, which is how LibreOffice itself treats typing
+    section = getattr(position, "TextSection", None)
+    if section is not None and section.IsProtected:
+        return True
+    cell = getattr(position, "Cell", None)
+    if cell is not None and cell.IsProtected:
+        return True
+    frame = getattr(position, "TextFrame", None)
+    return frame is not None and frame.ContentProtected
+
+
+def is_editable(controller, textrange):
+    """May the user edit this range of text?
+
+    LibreOffice does not enforce read-only documents or protected text when changes are made through
+    its API, so we have to check for ourselves.
+    """
+
+    if controller.getModel().isReadonly():
+        return False
+    if is_position_protected(textrange.getStart()) or is_position_protected(textrange.getEnd()):
+        return False
+    if len(textrange.getString()) > 0:
+        # there may also be protected text between the two ends
+        paragraphs = textrange.createEnumeration()
+        while paragraphs.hasMoreElements():
+            paragraph = paragraphs.nextElement()  # or a table
+            if is_position_protected(paragraph):
+                return False
+            if paragraph.supportsService("com.sun.star.text.TextTable"):
+                if any(paragraph.getCellByName(name).IsProtected for name in paragraph.getCellNames()):
+                    return False
+    return True
+
+
 def insert_string(controller, string):
-    """Insert the updated letter into the LibreOffice document."""
+    """Insert a string at the selected text range, replacing any selected text.
+
+    Returns True if it was inserted, else False.
+    """
 
     try:
         textrange = get_text_range(controller)
-        if textrange is not None and string is not None:
-            textrange.setString(string)
+        if textrange is None or string is None or not is_editable(controller, textrange):
+            return False
+        textrange.setString(string)
+        return True
     except Exception:
         log_exception()
+        return False
 
 
 # set default
@@ -177,8 +227,8 @@ class KeyHandler(unohelper.Base, XKeyHandler):
 
         a = transliterate(letter)
         if a is not None:
-            insert_string(controller, a)
-            return True
+            # if it can't be inserted here, return False so LibreOffice handles the key normally
+            return insert_string(controller, a)
         return False
 
     def keyReleased(self, oEvent):
@@ -313,8 +363,9 @@ def toggle_diacritic(controller, args):
         else:
             return False
 
-        xIndexAccess = controller.getSelection()
-        xTextRange = xIndexAccess.getByIndex(0)  # just the first selection
+        xTextRange = get_text_range(controller)
+        if xTextRange is None:
+            return False
         xText = xTextRange.getText()
         xWordCursor = xText.createTextCursorByRange(xTextRange)
         xWordCursor.collapseToEnd()
@@ -341,7 +392,7 @@ def toggle_diacritic(controller, args):
         letter_to_accent = xWordCursor.getString()
         if letter_to_accent is not None and len(letter_to_accent) > 0:
             new_letter = hoplite_accent.accent_letter(letter_to_accent, diacritic_to_add, unicode_mode, True)
-            if new_letter is not None:
+            if new_letter is not None and is_editable(controller, xWordCursor):
                 xWordCursor.setString(new_letter)
                 return True
         return False

@@ -313,3 +313,29 @@ def test_capital_upsilon_keeps_accents():
     # adding diaeresis to capital iota or upsilon still removes the accent
     assert accent_letter("Ύ", Diacritic.DIAERESIS, UnicodeMode.PRECOMPOSED, True) == "\u03AB"
     assert accent_letter("Ί", Diacritic.DIAERESIS, UnicodeMode.PRECOMPOSED, True) == "\u03AA"
+
+
+def test_existing_marks_are_not_lost():
+    from itertools import combinations
+
+    import hoplite_accent
+
+    # text typed by other means can have combinations this keyboard does not produce:
+    # adding a diacritic must keep the other diacritics, and must not produce a NUL character
+    for mode in (UnicodeMode.PRECOMPOSED, UnicodeMode.PRECOMPOSED_WITH_PUA, UnicodeMode.COMBINING_ONLY):
+        for letter in "αεηιουωΑΕΗΙΟΥΩ":
+            for n in range(5):
+                for marks in combinations(hoplite_accent.combining_diacritics, n):
+                    text = letter + "".join(marks)
+                    (letter_idx, bits) = hoplite_accent.analyze_letter(text)
+                    for d in Diacritic:
+                        result = accent_letter(text, d, mode, True)
+                        if result is not None:
+                            expected = (letter_idx, hoplite_accent.update_diacritics(letter_idx, bits, d, True))
+                            assert "\u0000" not in result, (mode, ascii(text), d)
+                            assert hoplite_accent.analyze_letter(result) == expected, (mode, ascii(text), d)
+
+    # alpha with macron and circumflex
+    assert accent_letter("\u1FB1\u0342", Diacritic.SMOOTH_BREATHING, UnicodeMode.PRECOMPOSED_WITH_PUA, True) == "\u1FB1\u0313\u0342"
+    # epsilon with macron
+    assert accent_letter("ε\u0304", Diacritic.ACUTE, UnicodeMode.PRECOMPOSED, True) == "ε\u0304\u0301"
